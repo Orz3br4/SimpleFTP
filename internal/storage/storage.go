@@ -71,6 +71,7 @@ func Open(dir string) (*Store, error) {
 	}
 	s := &Store{dir: dir, root: root, pending: map[string]struct{}{}, uploads: map[string]*upload{}}
 	s.removeStaleParts(staleAfter)
+	s.clearTransfers()
 	s.loadUploads()
 	return s, nil
 }

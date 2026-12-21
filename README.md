@@ -29,6 +29,21 @@
 - **主機重新啟動後**：上傳進度會保存在暫存區，重新登入後再選一次檔案即可續傳。
 - 超過 24 小時沒有動靜的未完成上傳會被自動清除。
 
+### 裝置間直接傳送
+
+網頁上方的「附近的裝置」會即時列出其他開著這個網頁的裝置（手機、平板、電腦都算）。
+
+1. 在要傳的裝置上按對方的「傳送檔案」選檔案（電腦也可以把檔案直接拖到對方的名稱上）。
+2. 對方的畫面會跳出「收到檔案」，按**接受**後才開始傳。
+3. 檔案經由主機中轉：傳送端上傳到主機的暫存區（一樣是分塊、可續傳），對方就能按「下載」。
+4. 對方下載完成後，主機會刪除暫存檔。檔案**不會**出現在共享資料夾裡。
+
+- 裝置名稱會依瀏覽器自動判斷（例如「iPhone」「Windows 電腦（Chrome）」），按「改名」可以自訂，例如「Oscar 的 iPhone」。
+- 同一個瀏覽器的多個分頁算同一台裝置；重新整理頁面不會變成新裝置。
+- 沒人回應的請求 30 分鐘後失效；傳到主機卻一直沒被下載的檔案保留 24 小時。主機重新啟動後，進行中的裝置間傳送都會取消。
+- 傳送中請保持傳送端的頁面開著：重新整理頁面後，瀏覽器就拿不到原本選的檔案了。
+- 有人上傳檔案到共享資料夾時，所有人的檔案列表都會自動更新。
+
 ### 參數
 
 | 參數 | 預設 | 說明 |
@@ -80,8 +95,9 @@ go run . -bind 127.0.0.1
 
 ```
 main.go                   進入點：參數、網址偵測、QR Code、啟動伺服器
-internal/server/          HTTP API（列表、上傳、下載、QR Code）
-internal/storage/         共享資料夾的安全存取、檔名清理、同名改名、分塊上傳與續傳狀態
+internal/server/          HTTP API（列表、上傳、下載、QR Code）、WebSocket、裝置間傳送 API
+internal/storage/         共享資料夾的安全存取、檔名清理、同名改名、分塊上傳與續傳狀態、傳送暫存區
+internal/hub/             線上裝置、即時事件推送、裝置間傳送的狀態
 internal/auth/            PIN 驗證、工作階段、登入鎖定
 internal/tlsutil/         自簽憑證的產生與重複使用
 internal/netutil/         偵測區網 IP
@@ -108,3 +124,11 @@ build.ps1                 交叉編譯腳本
 | `DELETE` | `/api/uploads/{id}` | 取消並刪除暫存資料 |
 | `GET` | `/api/download/{path}` | 下載，支援 `Range` 續傳 |
 | `GET` | `/api/qr.png?i=` | 第 i 個連線網址的 QR Code |
+| `WS` | `/api/ws` | 即時連線：先送 `{"type":"hello","key","name"}`，之後收到 `welcome`、`devices`、`files_changed`、`transfer`、`you` 事件；可送 `rename`、`ping` |
+| `POST` | `/api/transfers` | `{"to","files":[{"name","size"}]}` 向另一台裝置提出傳送請求 |
+| `POST` | `/api/transfers/{id}/accept` · `/decline` | 接收端接受／拒絕 |
+| `POST` | `/api/transfers/{id}/cancel` | 任一端取消 |
+| `POST` | `/api/transfers/{id}/files/{i}/upload` | 傳送端開始（或接續）上傳第 i 個檔案，之後同樣用 `/api/uploads/{id}/...` 傳分塊 |
+| `GET` | `/api/transfers/{id}/files/{i}?t=` | 接收端下載（`t` 是只發給接收端的權杖），完整下載後主機刪除暫存檔 |
+
+裝置間傳送的 API 用 `X-Device-Key` 標頭表明是哪台裝置（與 `/api/ws` 的 `hello` 送出的金鑰相同）。

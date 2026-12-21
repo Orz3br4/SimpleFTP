@@ -30,6 +30,26 @@
   </main>
 
   <main id="app" hidden>
+    <section id="devices" class="devices">
+      <div class="section-head">
+        <h2>附近的裝置</h2>
+        <span id="live" class="live off" role="status">連線中…</span>
+      </div>
+      <p class="me">這台裝置：<strong id="my-name">—</strong>
+        <button id="btn-rename" class="btn small ghost" type="button">改名</button></p>
+      <ul id="device-list" class="device-list"></ul>
+      <p id="devices-empty" class="empty small" hidden>目前沒有其他裝置在線上。在其他裝置用瀏覽器開啟這個網頁，就會出現在這裡。</p>
+      <input id="send-input" type="file" multiple hidden>
+    </section>
+
+    <section id="transfers" class="transfers" hidden>
+      <div class="section-head">
+        <h2>裝置間傳送</h2>
+        <button id="btn-clear-transfers" class="btn small ghost" type="button">清除已結束</button>
+      </div>
+      <ul id="transfer-list" class="transfer-list"></ul>
+    </section>
+
     <section id="dropzone" class="dropzone" tabindex="0">
       <p class="dz-title">把檔案拖曳到這裡上傳</p>
       <p class="dz-sub dz-or">或</p>
@@ -61,6 +81,18 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden><p>放開以上傳</p></div>
   <div id="toast" class="toast" hidden></div>
+
+  <dialog id="request-dialog">
+    <form method="dialog">
+      <h2>📥 收到檔案</h2>
+      <p id="request-summary"></p>
+      <ul id="request-files" class="request-files"></ul>
+      <div class="dialog-actions">
+        <button class="btn ghost" value="decline">拒絕</button>
+        <button class="btn primary" value="accept" autofocus>接受</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="connect-dialog">
     <form method="dialog">

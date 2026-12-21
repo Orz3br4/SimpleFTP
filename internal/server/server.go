@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/skip2/go-qrcode"
 
 	"simpleftp/internal/auth"
+	"simpleftp/internal/hub"
 	"simpleftp/internal/storage"
 	"simpleftp/web"
 )
@@ -34,12 +36,18 @@ type Options struct {
 	Auth *auth.Manager
 	// Secure marks cookies as HTTPS-only; set when serving over TLS.
 	Secure bool
+	// Hub pushes live events to the pages; New creates one if nil.
+	Hub *hub.Hub
 }
 
 type Server struct {
 	store *storage.Store
 	opts  Options
 	mux   *http.ServeMux
+	hub   *hub.Hub
+
+	tmu    sync.Mutex
+	tlinks map[string]transferLink // chunked upload ID -> transfer file
 }
 
 // New returns the HTTP handler for the whole application.
@@ -47,7 +55,10 @@ func New(store *storage.Store, opts Options) http.Handler {
 	if opts.FreeSpace == nil {
 		opts.FreeSpace = store.FreeSpace
 	}
-	s := &Server{store: store, opts: opts, mux: http.NewServeMux()}
+	if opts.Hub == nil {
+		opts.Hub = hub.New()
+	}
+	s := &Server{store: store, opts: opts, mux: http.NewServeMux(), hub: opts.Hub, tlinks: map[string]transferLink{}}
 	s.mux.HandleFunc("GET /api/session", s.handleSession)
 	s.mux.HandleFunc("POST /api/auth", s.handleLogin)
 	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
@@ -57,6 +68,7 @@ func New(store *storage.Store, opts Options) http.Handler {
 	s.mux.HandleFunc("GET /api/download/{path...}", s.protect(s.handleDownload))
 	s.mux.HandleFunc("GET /api/qr.png", s.protect(s.handleQR))
 	s.registerChunked()
+	s.registerTransfers()
 	s.mux.Handle("GET /", noCache(http.FileServerFS(web.Static)))
 	// Rejects cross-site POSTs (CSRF), using Sec-Fetch-Site / Origin.
 	cop := http.NewCrossOriginProtection()
@@ -69,7 +81,11 @@ func securityHeaders(h http.Handler) http.Handler {
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "no-referrer")
 		hd.Set("X-Frame-Options", "DENY")
-		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+		// connect-src names ws:// and wss:// explicitly: older Safari does not
+		// count WebSockets to the same host as 'self'.
+		hd.Set("Content-Security-Policy", fmt.Sprintf(
+			"default-src 'self'; connect-src 'self' ws://%[1]s wss://%[1]s; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+			r.Host))
 		h.ServeHTTP(w, r)
 	})
 }
@@ -199,6 +215,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("[上傳] %s -> %s (%s, %s)", r.RemoteAddr, joinRel(dir, name), humanSize(n), time.Since(start).Round(time.Millisecond))
 		saved = append(saved, savedFile{Name: name, Size: n})
+		s.hub.FilesChanged(eventDir(dir), name, deviceFrom(r))
 	}
 	if len(saved) == 0 {
 		writeError(w, http.StatusBadRequest, "沒有收到任何檔案")
@@ -324,6 +341,14 @@ func contentDisposition(name string) string {
 		}
 	}
 	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback.String(), enc.String())
+}
+
+// eventDir is a folder as the pages name it: "" for the top.
+func eventDir(dir string) string {
+	if dir == "." {
+		return ""
+	}
+	return dir
 }
 
 func joinRel(dir, name string) string {

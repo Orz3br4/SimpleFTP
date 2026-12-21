@@ -126,11 +126,13 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		s.failChunk(w, r, err)
 		return
 	}
+	s.chunkReceived(r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	link, isTransfer := s.transferLinkOf(id)
 	done, err := s.store.CompleteUpload(id)
 	if errors.Is(err, storage.ErrIncomplete) {
 		st, _ := s.store.UploadState(id)
@@ -141,7 +143,13 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		s.failChunk(w, r, err)
 		return
 	}
+	if isTransfer {
+		s.transferUploadDone(link, id, done)
+		writeJSON(w, http.StatusCreated, map[string]any{"name": done.Name, "size": done.Size})
+		return
+	}
 	log.Printf("[上傳] %s -> %s (%s, 歷時 %s)", r.RemoteAddr, joinRel(done.Dir, done.Name), humanSize(done.Size), done.Elapsed.Round(time.Second))
+	s.hub.FilesChanged(eventDir(done.Dir), done.Name, deviceFrom(r))
 	writeJSON(w, http.StatusCreated, map[string]any{"name": done.Name, "size": done.Size})
 }
 

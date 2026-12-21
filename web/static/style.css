@@ -190,3 +190,49 @@ dialog .hint { color: var(--muted); font-size: .8125rem; }
 @media (prefers-color-scheme: dark) { .queue li.paused .status { color: #fbbf24; } }
 .queue li.superseded .bar { background: var(--muted); }
 .queue li.superseded .status { color: var(--muted); }
+
+/* live connection indicator */
+.live { font-size: .8125rem; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live.on::before { background: var(--ok); }
+.live.off::before { background: #f59e0b; }
+
+/* devices */
+.me { margin: 0 0 8px; color: var(--muted); font-size: .875rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.me strong { color: var(--text); }
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.transfer-list .tfiles { max-height: 260px; overflow: auto; }
+.device-list li {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.device-list li.drag-over { border-color: var(--accent); background: var(--hover); }
+.device-list .dname { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
+.empty.small { margin: 8px 0; font-size: .875rem; }
+
+/* transfers */
+.transfer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.transfer-list > li { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
+.transfer-list .thead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.transfer-list .ttitle { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.transfer-list .tstate { color: var(--muted); font-size: .8125rem; }
+.transfer-list .tsub { color: var(--muted); font-size: .8125rem; }
+.transfer-list .tfiles { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.transfer-list .tfiles li { display: flex; align-items: center; gap: 8px; font-size: .875rem; }
+.transfer-list .tfiles .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transfer-list .tfiles .fstate { color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.transfer-list .tfiles .fstate.ok { color: var(--ok); }
+.transfer-list .tactions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.transfer-list li.done .bar { background: var(--ok); }
+.transfer-list li.done .tstate { color: var(--ok); }
+.transfer-list li.ended .bar { background: var(--muted); }
+.transfer-list li.ended .tstate { color: var(--err); }
+.transfer-list li.incoming.pending { border-color: var(--accent); }
+
+/* incoming request dialog */
+.request-files { list-style: none; margin: 0; padding: 0; width: 100%; text-align: left; font-size: .875rem; max-height: 30vh; overflow: auto; }
+.request-files li { display: flex; gap: 8px; padding: 2px 0; }
+.request-files li span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request-files li span:last-child { color: var(--muted); }
+.dialog-actions { display: flex; gap: 12px; justify-content: center; width: 100%; }
+.dialog-actions .btn { flex: 1; }
