@@ -82,6 +82,8 @@
 
 ## 開發
 
+架構圖、通訊協定與各模組的技術細節請看 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
 需要 Go 1.25 以上（使用 `os.Root` 防止路徑逃逸）。
 
 ```powershell
