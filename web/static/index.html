@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>SimpleFTP</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📁%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>📁 SimpleFTP</h1>
+    <div class="top-actions">
+      <button id="btn-connect" class="btn ghost" type="button" hidden>📱 其他裝置連線</button>
+      <button id="btn-logout" class="btn ghost" type="button" hidden>登出</button>
+    </div>
+  </header>
+
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="off">
+      <h2>🔑 輸入 PIN 碼</h2>
+      <p>PIN 碼顯示在執行 SimpleFTP 的電腦畫面上；掃描那裡的 QR Code 也可以直接登入。</p>
+      <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="12"
+             autocomplete="one-time-code" placeholder="••••••" aria-label="PIN 碼" required>
+      <button id="login-btn" class="btn primary" type="submit">連線</button>
+      <p id="login-error" class="error" role="alert" hidden></p>
+    </form>
+  </main>
+
+  <main id="app" hidden>
+    <section id="dropzone" class="dropzone" tabindex="0">
+      <p class="dz-title">把檔案拖曳到這裡上傳</p>
+      <p class="dz-sub dz-or">或</p>
+      <label class="btn primary">
+        選擇檔案
+        <input id="file-input" type="file" multiple hidden>
+      </label>
+      <p id="limit-note" class="dz-sub" hidden></p>
+    </section>
+
+    <section id="queue" class="queue" hidden>
+      <div class="section-head">
+        <h2>上傳佇列</h2>
+        <button id="btn-clear-queue" class="btn small ghost" type="button">清除已完成</button>
+      </div>
+      <ul id="queue-list"></ul>
+    </section>
+
+    <section class="files">
+      <div class="section-head">
+        <nav id="breadcrumb" class="breadcrumb" aria-label="目前位置"></nav>
+        <button id="btn-refresh" class="btn small ghost" type="button" title="重新整理">↻ 重新整理</button>
+      </div>
+      <p id="files-error" class="error" hidden></p>
+      <ul id="file-list" class="file-list"></ul>
+      <p id="files-empty" class="empty" hidden>這個資料夾目前沒有檔案</p>
+    </section>
+  </main>
+
+  <div id="drop-overlay" class="drop-overlay" hidden><p>放開以上傳</p></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <dialog id="connect-dialog">
+    <form method="dialog">
+      <h2>用其他裝置連線</h2>
+      <p>確認裝置連到同一個 Wi-Fi，再用相機掃描 QR Code，或在瀏覽器輸入下方網址。</p>
+      <img id="qr-img" alt="連線 QR Code" width="240" height="240">
+      <select id="url-select" aria-label="選擇網址"></select>
+      <p class="hint">掃不到的話，換一個網址試試看（電腦可能有多張網卡）。</p>
+      <button class="btn primary" value="close">關閉</button>
+    </form>
+  </dialog>
+</body>
+</html>

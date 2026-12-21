@@ -1,0 +1,110 @@
+# SimpleFTP
+
+在同一個區域網路（Wi-Fi）內傳檔案的小工具。電腦執行 SimpleFTP 後，手機、平板或其他電腦用瀏覽器開啟顯示的網址（或掃 QR Code），就能上傳和下載檔案，不需要安裝任何 App。
+
+## 使用方式
+
+1. 從 `dist/` 選擇對應平台的執行檔：
+
+   | 平台 | x64 | arm64 |
+   |---|---|---|
+   | Windows | `simpleftp-windows-amd64.exe` | `simpleftp-windows-arm64.exe` |
+   | Linux | `simpleftp-linux-amd64` | `simpleftp-linux-arm64` |
+   | macOS | `simpleftp-darwin-amd64`（Intel） | `simpleftp-darwin-arm64`（Apple Silicon） |
+
+2. 執行後終端機會顯示網址、**PIN 碼**與 QR Code，例如 `http://192.168.1.10:8000`。
+3. 其他裝置連上**同一個 Wi-Fi**：
+   - 手機用相機掃 QR Code，會直接登入，不用輸入 PIN；
+   - 或用瀏覽器開啟網址，再輸入電腦畫面上的 PIN 碼。
+
+檔案存放在目前目錄下的 `shared/` 資料夾。
+
+### 大檔案與斷點續傳
+
+網頁會把檔案切成 8 MB 的分塊，一次平行傳 3 塊，每塊都附 CRC-32 由伺服器檢查。
+
+- **暫停／繼續**：上傳佇列裡每個檔案都有「暫停」按鈕。
+- **網路中斷**：失敗的分塊會自動重試；一直失敗時會先暫停，網路恢復或 15 秒後自動繼續。
+- **重新整理頁面或換分頁後**：再選一次同一個檔案（同名、同大小、同修改時間），只會傳還沒收到的部分。
+- **主機重新啟動後**：上傳進度會保存在暫存區，重新登入後再選一次檔案即可續傳。
+- 超過 24 小時沒有動靜的未完成上傳會被自動清除。
+
+### 參數
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `-port` | `8000` | 監聽的連接埠 |
+| `-dir` | `shared` | 共享資料夾路徑 |
+| `-bind` | （全部） | 只在指定 IP 監聽，例如 `127.0.0.1` |
+| `-max-size` | `0` | 單一檔案上限（MB），0 為不限制 |
+| `-min-free` | `256` | 上傳後磁碟至少保留的空間（MB），不足時拒絕上傳 |
+| `-pin` | （隨機） | 固定 PIN 碼（4–12 位數字）；預設每次啟動隨機產生 6 位數 |
+| `-no-auth` | | 關閉 PIN 驗證（不建議） |
+| `-tls` | | 啟用 HTTPS，自動產生自簽憑證 |
+| `-cert` / `-key` | | 使用自備的憑證與私鑰（PEM），會自動啟用 HTTPS |
+| `-no-qr` | | 不在終端機顯示 QR Code |
+| `-version` | | 顯示版本 |
+
+```powershell
+.\simpleftp-windows-amd64.exe -dir D:\Share -port 9000 -max-size 4096
+```
+
+## 常見問題
+
+- **手機連不上**：第一次執行時 Windows 防火牆會詢問，請允許「私人網路」。若當時按了取消，到「Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆」中加入。另外確認 Wi-Fi 的網路設定檔是「私人」而非「公用」。
+- **顯示多個網址**：電腦有多張網卡（VPN、WSL、Hyper-V）時會全部列出，箭頭標示的是最可能可用的那個；網頁上的「其他裝置連線」可切換 QR Code。
+- **公共 Wi-Fi 連不到**：許多公共或訪客網路會隔離裝置（AP isolation），這種情況無法互傳。
+- **瀏覽器顯示「憑證不受信任」**（使用 `-tls` 時）：這是自簽憑證的正常現象。先確認瀏覽器顯示的 SHA-256 指紋和終端機印出的一致，再選擇「繼續前往」。憑證存在 `%AppData%\SimpleFTP\tls`（macOS／Linux 為使用者設定資料夾），重新啟動會沿用；電腦的 IP 改變時會自動重新產生。
+
+## 安全性
+
+- **PIN 配對**：每次啟動隨機產生 6 位數 PIN。輸入正確後，瀏覽器會取得 24 小時有效的登入工作階段，存在 HttpOnly、SameSite=Strict 的 cookie 裡。重新啟動伺服器後，所有裝置都要重新登入。
+- **QR Code 內含 PIN**：PIN 放在網址的 `#pin=` 片段，瀏覽器不會把這段送給伺服器，網頁載入後也會立刻從網址列清除。能看到主機螢幕的人就能連線，請只讓信任的人掃描。
+- **防暴力破解**：同一個 IP 連續輸錯 5 次會被鎖定 1 分鐘，之後每次再被鎖定，時間加倍，最長 15 分鐘。
+- **跨站請求防護**：拒絕來自其他網站的 POST 請求（CSRF）。
+- **磁碟空間**：上傳前先檢查剩餘空間，不足時直接拒絕，不會把磁碟寫滿。
+- **HTTPS 為選用**：在家用 Wi-Fi 上，PIN 驗證通常就夠了。如果網路上有不信任的裝置，可以加上 `-tls` 加密傳輸內容。
+
+## 開發
+
+需要 Go 1.25 以上（使用 `os.Root` 防止路徑逃逸）。
+
+```powershell
+go test ./...
+go run . -bind 127.0.0.1
+.\build.ps1 -Version 0.1.0          # 建置全部平台 × amd64/arm64 到 dist/
+.\build.ps1 -OS windows             # 只建置 Windows
+```
+
+### 專案結構
+
+```
+main.go                   進入點：參數、網址偵測、QR Code、啟動伺服器
+internal/server/          HTTP API（列表、上傳、下載、QR Code）
+internal/storage/         共享資料夾的安全存取、檔名清理、同名改名、分塊上傳與續傳狀態
+internal/auth/            PIN 驗證、工作階段、登入鎖定
+internal/tlsutil/         自簽憑證的產生與重複使用
+internal/netutil/         偵測區網 IP
+web/static/               網頁介面（編譯時嵌入執行檔）
+build.ps1                 交叉編譯腳本
+```
+
+### API
+
+除了 `/api/session`、`/api/auth`、`/api/logout`，其他 API 都需要登入：瀏覽器用 cookie，腳本可以用 `Authorization: Bearer <token>`。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| `GET` | `/api/session` | 是否需要登入、是否已登入（不需登入） |
+| `POST` | `/api/auth` | `{"pin":"123456"}` 換取工作階段（cookie，也會回傳 token） |
+| `POST` | `/api/logout` | 登出 |
+| `GET` | `/api/info` | 版本、連線網址、大小上限、剩餘空間 |
+| `GET` | `/api/files?path=` | 列出資料夾內容 |
+| `POST` | `/api/upload?path=` | multipart 一次上傳（適合 curl 等簡單用途） |
+| `POST` | `/api/uploads` | `{"path","name","size","lastModified"}` 開始或接續分塊上傳，回傳 `id`、`chunkSize`、`missing` |
+| `GET` | `/api/uploads/{id}` | 查詢還缺哪些分塊 |
+| `PUT` | `/api/uploads/{id}/chunks/{index}` | 上傳一個分塊（原始位元組；可附 `X-Chunk-CRC32` 十六進位） |
+| `POST` | `/api/uploads/{id}/complete` | 全部到齊後完成；缺分塊時回 409 與 `missing` |
+| `DELETE` | `/api/uploads/{id}` | 取消並刪除暫存資料 |
+| `GET` | `/api/download/{path}` | 下載，支援 `Range` 續傳 |
+| `GET` | `/api/qr.png?i=` | 第 i 個連線網址的 QR Code |
