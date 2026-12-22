@@ -21,8 +21,8 @@ func newTestServer(t *testing.T, opts Options) *httptest.Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	if opts.URLs == nil {
-		opts.URLs = []string{"http://192.168.1.10:8000"}
+	if opts.Links == nil {
+		opts.Links = func() []Link { return []Link{{"http://192.168.1.10:8000", "Wi-Fi"}} }
 	}
 	ts := httptest.NewServer(New(store, opts))
 	t.Cleanup(ts.Close)
@@ -152,7 +152,7 @@ func TestPathTraversalRejected(t *testing.T) {
 
 func TestStaticAndQR(t *testing.T) {
 	ts := newTestServer(t, Options{})
-	for path, ctype := range map[string]string{"/": "text/html", "/app.js": "javascript", "/style.css": "text/css", "/api/qr.png?i=0": "image/png"} {
+	for path, ctype := range map[string]string{"/": "text/html", "/app.js": "javascript", "/style.css": "text/css", "/api/qr.png?url=http://192.168.1.10:8000": "image/png"} {
 		r, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -162,10 +162,10 @@ func TestStaticAndQR(t *testing.T) {
 			t.Errorf("%s: status %d type %q", path, r.StatusCode, r.Header.Get("Content-Type"))
 		}
 	}
-	r, _ := http.Get(ts.URL + "/api/qr.png?i=5")
+	r, _ := http.Get(ts.URL + "/api/qr.png?url=http://evil.example")
 	r.Body.Close()
 	if r.StatusCode != 404 {
-		t.Errorf("qr out of range status %d", r.StatusCode)
+		t.Errorf("qr for a foreign address: status %d", r.StatusCode)
 	}
 }
 

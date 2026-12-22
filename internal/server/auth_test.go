@@ -45,7 +45,7 @@ func TestAuthFlow(t *testing.T) {
 	if s := status(t, c, get(ts.URL+"/")); s != 200 {
 		t.Errorf("/ = %d", s)
 	}
-	for _, p := range []string{"/api/files", "/api/info", "/api/qr.png?i=0", "/api/download/x.txt"} {
+	for _, p := range []string{"/api/files", "/api/info", "/api/qr.png?url=http://192.168.1.10:8000", "/api/download/x.txt"} {
 		if s := status(t, c, get(ts.URL+p)); s != http.StatusUnauthorized {
 			t.Errorf("%s without login = %d; want 401", p, s)
 		}

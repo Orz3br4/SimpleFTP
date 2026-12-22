@@ -108,6 +108,7 @@ internal/
     transfer.go                裝置間傳送的狀態機
     ua.go                      由 User-Agent 猜裝置名稱、清理名稱
   netutil/netutil.go           列出並排序本機 IPv4 位址
+  netutil/kind_*.go            依作業系統判斷 Wi-Fi／有線
   server/
     server.go                  路由、安全標頭、列表/上傳/下載/QR Code
     auth.go                    登入、登出、protect 中介層
@@ -156,17 +157,24 @@ sequenceDiagram
 
 ### 區網 IP 排序（netutil）
 
+每個位址會先分類：Windows 用 `GetAdaptersInfo` 取得網卡類型，Linux 看 `/sys/class/net/<介面>/wireless`，其他情況（例如 macOS）依介面名稱判斷，判斷不出來就只靠預設路由排序。
+
 一台電腦常有多張網卡（Wi-Fi、乙太網路、VPN、WSL、Hyper-V、Docker），只有其中一兩個是手機連得到的。每個位址的分數如下，由高到低排序，第一個就是 QR Code 用的網址：
 
 | 條件 | 分數 |
 |---|---|
+| Wi-Fi | +200 |
 | 預設路由所用的位址（對 `192.0.2.1` 做 UDP Dial 取得，不會真的送封包） | +100 |
 | `192.168.x.x` | +30 |
 | `10.x.x.x` | +20 |
 | 其他私有位址 | +10 |
-| 介面名稱含 vethernet、wsl、docker、vpn 類關鍵字 | −50 |
+| 虛擬網卡（介面名稱含 vethernet、wsl、docker、tun 等關鍵字） | −200 |
+
+Wi-Fi 的分數高於預設路由，因為手機只能連 Wi-Fi；電腦同時插網路線時，預設路由會走有線，而有線和 Wi-Fi 可能是不相通的兩個網路。
 
 網頁上的「其他裝置連線」可以切換到其他位址的 QR Code。
+
+位址不是只在啟動時抓一次：`server.Options.Links` 是函式，`/api/info` 和 `/api/qr.png` 每次請求都重新查詢，網頁每次開啟連線視窗也會重新載入。終端機由 `watchBest`（main.go）每 3 秒檢查一次，最佳位址連續兩次都是同一個新位址時，才重印網址和 QR Code。使用 `-bind` 指定 IP 時不檢查。使用 `-tls` 時，執行中換網路不會重新產生自簽憑證，新 IP 不在憑證內，瀏覽器會多警告一次；重新啟動就會更新。
 
 ---
 
@@ -209,7 +217,7 @@ sequenceDiagram
 | `POST` | `/api/uploads/{id}/complete` | 完成；缺分塊時回 409 與 `missing` |
 | `DELETE` | `/api/uploads/{id}` | 取消 |
 | `GET` | `/api/download/{path}` | 下載，支援 `Range` |
-| `GET` | `/api/qr.png?i=` | 第 i 個網址的 QR Code（含 PIN） |
+| `GET` | `/api/qr.png?url=` | 指定網址的 QR Code（含 PIN；只接受主機自己的網址，否則 404） |
 | `WS` | `/api/ws` | 即時連線 |
 | `POST` | `/api/transfers` | 發起裝置間傳送 |
 | `POST` | `/api/transfers/{id}/accept`、`/decline`、`/cancel` | 接受、拒絕、取消 |

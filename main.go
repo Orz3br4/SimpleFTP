@@ -93,24 +93,35 @@ func main() {
 	if tlsOn {
 		scheme = "https"
 	}
-	type link struct{ ip, iface string }
-	var links []link
-	if *bind != "" && *bind != "0.0.0.0" {
-		links = append(links, link{*bind, ""})
-	} else {
+	makeLink := func(ip, label string) server.Link {
+		return server.Link{URL: scheme + "://" + net.JoinHostPort(ip, strconv.Itoa(actualPort)), Label: label}
+	}
+	fixedAddr := *bind != "" && *bind != "0.0.0.0" && *bind != "::"
+	// findLinks looks the addresses up again each time; they change when the
+	// computer joins another network.
+	findLinks := func() (links []server.Link, ips []string) {
+		if fixedAddr {
+			return []server.Link{makeLink(*bind, "")}, []string{*bind}
+		}
 		for _, a := range netutil.LANAddrs() {
-			links = append(links, link{a.IP, a.Iface})
+			links = append(links, makeLink(a.IP, a.Label()))
+			ips = append(ips, a.IP)
 		}
 		if len(links) == 0 {
-			links = append(links, link{"127.0.0.1", "本機"})
+			return []server.Link{makeLink("127.0.0.1", "本機")}, []string{"127.0.0.1"}
 		}
+		return links, ips
 	}
-	urls := make([]string, len(links))
-	ips := make([]string, len(links))
-	for i, l := range links {
-		urls[i] = fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(l.ip, strconv.Itoa(actualPort)))
-		ips[i] = l.ip
+	currentLinks := func() []server.Link { l, _ := findLinks(); return l }
+	// bestLink is the address for phones, if there is a real network at all.
+	bestLink := func() (l server.Link, ok bool) {
+		addrs := netutil.LANAddrs()
+		if len(addrs) == 0 || addrs[0].Kind == netutil.KindVirtual {
+			return l, false
+		}
+		return makeLink(addrs[0].IP, addrs[0].Label()), true
 	}
+	links, ips := findLinks()
 
 	// ---- TLS ----
 	var fingerprint, certNote string
@@ -146,7 +157,7 @@ func main() {
 	handler := server.New(store, server.Options{
 		MaxUploadBytes: *maxMB << 20,
 		MinFreeBytes:   *minFreeMB << 20,
-		URLs:           urls,
+		Links:          currentLinks,
 		Version:        version,
 		Auth:           authMgr,
 		Secure:         tlsOn,
@@ -164,17 +175,7 @@ func main() {
 	fmt.Printf("\n  SimpleFTP %s 已啟動\n\n", version)
 	fmt.Printf("  共享資料夾：%s\n\n", absDir)
 	fmt.Println("  在同一個區域網路的裝置上，用瀏覽器開啟：")
-	for i, l := range links {
-		mark := "  "
-		if i == 0 {
-			mark = "➜ "
-		}
-		if l.iface != "" {
-			fmt.Printf("   %s%-30s（%s）\n", mark, urls[i], l.iface)
-		} else {
-			fmt.Printf("   %s%s\n", mark, urls[i])
-		}
-	}
+	printLinks(links)
 	if authMgr != nil {
 		fmt.Printf("\n  🔑 連線 PIN 碼：%s\n", spaced(authMgr.PIN()))
 	}
@@ -184,15 +185,7 @@ func main() {
 		fmt.Printf("     SHA-256 %s\n", fingerprint)
 	}
 	if !*noQR {
-		qrURL := server.PairingURL(urls[0], authMgr)
-		if q, err := qrcode.New(qrURL, qrcode.Low); err == nil {
-			if authMgr != nil {
-				fmt.Println("\n  手機掃描 QR Code 即可連線（已包含 PIN，免輸入）：")
-			} else {
-				fmt.Println("\n  手機掃描 QR Code 即可連線：")
-			}
-			fmt.Println(q.ToSmallString(false))
-		}
+		printQR(links[0], authMgr)
 	}
 	if authMgr == nil {
 		fmt.Println("  ⚠ 已關閉 PIN 驗證：同一網路中的任何人都能存取共享資料夾。")
@@ -208,6 +201,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if !fixedAddr {
+		go watchBest(ctx, 3*time.Second, links[0], bestLink, func(best server.Link) {
+			fmt.Print("\n  網路已變更，請改用新的網址：\n\n")
+			printLinks(currentLinks())
+			if !*noQR {
+				printQR(best, authMgr)
+			}
+		})
+	}
 	go func() {
 		<-ctx.Done()
 		log.Println("正在停止伺服器…")
@@ -219,6 +221,59 @@ func main() {
 
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fatal("伺服器錯誤：%v", err)
+	}
+}
+
+func printLinks(links []server.Link) {
+	for i, l := range links {
+		mark := "  "
+		if i == 0 {
+			mark = "➜ "
+		}
+		if l.Label != "" {
+			fmt.Printf("   %s%-30s（%s）\n", mark, l.URL, l.Label)
+		} else {
+			fmt.Printf("   %s%s\n", mark, l.URL)
+		}
+	}
+}
+
+func printQR(l server.Link, a *auth.Manager) {
+	q, err := qrcode.New(server.PairingURL(l.URL, a), qrcode.Low)
+	if err != nil {
+		return
+	}
+	note := ""
+	if l.Label != "" {
+		note = "，手機要連到同一個網路：" + l.Label
+	}
+	if a != nil {
+		fmt.Printf("\n  手機掃描 QR Code 即可連線（已包含 PIN，免輸入%s）：\n", note)
+	} else {
+		fmt.Printf("\n  手機掃描 QR Code 即可連線%s：\n", note)
+	}
+	fmt.Println(q.ToSmallString(false))
+}
+
+// watchBest calls changed when the best address becomes a different one. The
+// new address must be seen twice in a row, because addresses come and go while
+// the computer switches networks. Being offline is not reported.
+func watchBest(ctx context.Context, every time.Duration, shown server.Link, find func() (server.Link, bool), changed func(server.Link)) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	last := shown
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now, ok := find()
+		if ok && now != shown && now == last {
+			shown = now
+			changed(now)
+		}
+		last = now
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,8 +29,9 @@ type Options struct {
 	MinFreeBytes int64
 	// FreeSpace reports free disk space; defaults to the store's volume.
 	FreeSpace func() (uint64, error)
-	// URLs are the addresses other devices can open, best first.
-	URLs    []string
+	// Links returns the addresses other devices can open right now, best
+	// first. It is called per request, as the computer can change networks.
+	Links   func() []Link
 	Version string
 	// Auth enables PIN pairing; nil means anyone on the network has access.
 	Auth *auth.Manager
@@ -38,6 +39,12 @@ type Options struct {
 	Secure bool
 	// Hub pushes live events to the pages; New creates one if nil.
 	Hub *hub.Hub
+}
+
+// Link is an address of this server and the network it is on.
+type Link struct {
+	URL   string `json:"url"`
+	Label string `json:"label"`
 }
 
 type Server struct {
@@ -54,6 +61,9 @@ type Server struct {
 func New(store *storage.Store, opts Options) http.Handler {
 	if opts.FreeSpace == nil {
 		opts.FreeSpace = store.FreeSpace
+	}
+	if opts.Links == nil {
+		opts.Links = func() []Link { return nil }
 	}
 	if opts.Hub == nil {
 		opts.Hub = hub.New()
@@ -100,7 +110,7 @@ func noCache(h http.Handler) http.Handler {
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	info := map[string]any{
 		"version":        s.opts.Version,
-		"urls":           s.opts.URLs,
+		"links":          s.opts.Links(),
 		"maxUploadBytes": s.opts.MaxUploadBytes,
 		"minFreeBytes":   s.opts.MinFreeBytes,
 		"authRequired":   s.opts.Auth != nil,
@@ -245,17 +255,20 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleQR(w http.ResponseWriter, r *http.Request) {
-	i, _ := strconv.Atoi(r.URL.Query().Get("i"))
-	if i < 0 || i >= len(s.opts.URLs) {
-		writeError(w, http.StatusNotFound, "沒有這個網址")
+	// Asked for by address, not position: the list may have changed since the
+	// page read it. Only our own addresses are allowed, as the code has the PIN.
+	want := r.URL.Query().Get("url")
+	if !slices.ContainsFunc(s.opts.Links(), func(l Link) bool { return l.URL == want }) {
+		writeError(w, http.StatusNotFound, "這個網址已經失效，請重新開啟連線視窗")
 		return
 	}
-	png, err := qrcode.Encode(PairingURL(s.opts.URLs[i], s.opts.Auth), qrcode.Medium, 320)
+	png, err := qrcode.Encode(PairingURL(want, s.opts.Auth), qrcode.Medium, 320)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "產生 QR Code 失敗")
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Write(png)
 }
 

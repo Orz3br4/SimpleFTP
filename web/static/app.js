@@ -1098,13 +1098,18 @@ function setupConnectDialog() {
   const dlg = $('#connect-dialog');
   const sel = $('#url-select');
   const img = $('#qr-img');
-  $('#btn-connect').addEventListener('click', () => {
-    const urls = (state.info && state.info.urls) || [];
-    sel.replaceChildren(...urls.map((u, i) => el('option', { value: String(i), textContent: u })));
-    img.src = `/api/qr.png?i=${sel.value || 0}`;
+  const showQR = () => { img.src = `/api/qr.png?url=${encodeURIComponent(sel.value)}`; };
+  $('#btn-connect').addEventListener('click', async () => {
+    await loadInfo(); // the host may have changed networks since the page opened
+    const links = (state.info && state.info.links) || [];
+    if (!links.length || !state.loggedIn || dlg.open) return;
+    sel.replaceChildren(...links.map((l) => el('option', {
+      value: l.url, textContent: l.label ? `${l.url}（${l.label}）` : l.url,
+    })));
+    showQR();
     dlg.showModal();
   });
-  sel.addEventListener('change', () => { img.src = `/api/qr.png?i=${sel.value}`; });
+  sel.addEventListener('change', showQR);
 }
 
 // ---------- init ----------

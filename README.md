@@ -66,9 +66,10 @@
 
 ## 常見問題
 
-- **手機連不上**：第一次執行時 Windows 防火牆會詢問，請允許「私人網路」。若當時按了取消，到「Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆」中加入。另外確認 Wi-Fi 的網路設定檔是「私人」而非「公用」。
-- **顯示多個網址**：電腦有多張網卡（VPN、WSL、Hyper-V）時會全部列出，箭頭標示的是最可能可用的那個；網頁上的「其他裝置連線」可切換 QR Code。
-- **公共 Wi-Fi 連不到**：許多公共或訪客網路會隔離裝置（AP isolation），這種情況無法互傳。
+- **手機連不上**：第一次執行時 Windows 防火牆會詢問，請允許。若當時按了取消，到「Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆」中加入。放行的網路類型（私人／公用）要和目前 Wi-Fi 的設定檔相同，否則仍會被擋下。
+- **顯示多個網址**：電腦有多張網卡（VPN、WSL、Hyper-V）時會全部列出，並標示是 Wi-Fi、有線網路還是虛擬網卡。箭頭標示的網址會用在 QR Code，優先選 Wi-Fi，因為手機只能連 Wi-Fi；網頁上的「其他裝置連線」可切換。
+- **執行中換了 Wi-Fi 或熱點**：不用重新啟動，幾秒後終端機會印出新的網址和 QR Code；網頁上則重新開啟「其他裝置連線」即可。
+- **公共或公司 Wi-Fi 連不到**：這類網路可能會隔離裝置（AP isolation），或只限制手機，這種情況無法互傳。可以改用手機熱點：讓電腦連上手機的熱點，再掃新的 QR Code。
 - **瀏覽器顯示「憑證不受信任」**（使用 `-tls` 時）：這是自簽憑證的正常現象。先確認瀏覽器顯示的 SHA-256 指紋和終端機印出的一致，再選擇「繼續前往」。憑證存在 `%AppData%\SimpleFTP\tls`（macOS／Linux 為使用者設定資料夾），重新啟動會沿用；電腦的 IP 改變時會自動重新產生。
 
 ## 安全性
@@ -125,7 +126,7 @@ build.ps1                 交叉編譯腳本
 | `POST` | `/api/uploads/{id}/complete` | 全部到齊後完成；缺分塊時回 409 與 `missing` |
 | `DELETE` | `/api/uploads/{id}` | 取消並刪除暫存資料 |
 | `GET` | `/api/download/{path}` | 下載，支援 `Range` 續傳 |
-| `GET` | `/api/qr.png?i=` | 第 i 個連線網址的 QR Code |
+| `GET` | `/api/qr.png?url=` | 指定連線網址的 QR Code（只接受主機自己的網址） |
 | `WS` | `/api/ws` | 即時連線：先送 `{"type":"hello","key","name"}`，之後收到 `welcome`、`devices`、`files_changed`、`transfer`、`you` 事件；可送 `rename`、`ping` |
 | `POST` | `/api/transfers` | `{"to","files":[{"name","size"}]}` 向另一台裝置提出傳送請求 |
 | `POST` | `/api/transfers/{id}/accept` · `/decline` | 接收端接受／拒絕 |
