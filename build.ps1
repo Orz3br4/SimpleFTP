@@ -3,7 +3,7 @@
   Cross-compiles SimpleFTP for x64 (amd64) and arm64.
 
 .EXAMPLE
-  .\build.ps1                      # Windows, Linux, macOS × amd64, arm64
+  .\build.ps1                      # Windows, Linux, macOS x amd64, arm64
   .\build.ps1 -OS windows          # Windows only
   .\build.ps1 -Version 0.1.0
 #>
@@ -29,9 +29,9 @@ try {
             $ext = if ($o -eq 'windows') { '.exe' } else { '' }
             $out = Join-Path $dist "simpleftp-$o-$a$ext"
             $env:GOOS = $o; $env:GOARCH = $a; $env:CGO_ENABLED = '0'
-            Write-Host "建置 $o/$a -> $out"
+            Write-Host "Building $o/$a -> $out"
             go build -trimpath -ldflags "-s -w -X main.version=$Version" -o $out .
-            if ($LASTEXITCODE -ne 0) { throw "建置 $o/$a 失敗" }
+            if ($LASTEXITCODE -ne 0) { throw "Build failed for $o/$a" }
         }
     }
 } finally {
