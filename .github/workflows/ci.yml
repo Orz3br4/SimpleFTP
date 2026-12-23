@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  # release.yml runs the same checks and publishes the files built here.
+  workflow_call:
+    inputs:
+      version:
+        description: Version to embed; also keeps the built files as an artifact
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test
+        if: runner.os != 'Linux'
+        run: go test ./...
+      - name: Test with race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+  build:
+    name: Lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Run gofmt on:"
+            echo "$files"
+            exit 1
+          fi
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - name: go vet
+        run: |
+          for os in windows linux darwin; do
+            echo "GOOS=$os"
+            GOOS=$os go vet ./...
+          done
+      - name: Build all platforms
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version || 'dev' }}
+        run: ./build.ps1 -Version $env:VERSION
+      - name: Check the embedded version
+        env:
+          VERSION: ${{ inputs.version || 'dev' }}
+        run: test "$(./dist/simpleftp-linux-amd64 -version)" = "SimpleFTP $VERSION"
+      - name: Keep files for the release
+        if: inputs.version != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # The one check that branch protection requires, so the jobs above can change
+  # without touching the repository settings.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: test "$FAILED" = "false"

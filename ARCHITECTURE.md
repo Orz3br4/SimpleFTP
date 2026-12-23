@@ -18,7 +18,7 @@ SimpleFTP 是一個在區域網路內傳檔案的小工具：主機（通常是�
 | QR Code | `github.com/skip2/go-qrcode` |
 | 磁碟空間查詢 | `golang.org/x/sys`（Windows `GetDiskFreeSpaceEx`，Unix `statfs`） |
 | 自動尋找 | 自行實作的 mDNS 子集，封包格式與群播用 `golang.org/x/net`（`dnsmessage`、`ipv4`） |
-| 發佈 | `build.ps1` 交叉編譯 Windows / Linux / macOS × amd64 / arm64，`CGO_ENABLED=0` |
+| 發佈 | `build.ps1` 交叉編譯 Windows / Linux / macOS × amd64 / arm64，`CGO_ENABLED=0`；推送版本標籤後由 GitHub Actions 發佈到 Releases |
 
 ### 已完成的階段
 
@@ -107,6 +107,9 @@ flowchart LR
 main.go                        進入點：旗標、網址偵測、PIN、TLS、啟動畫面、優雅關閉
 cli.go                         命令列客戶端：discover、list、send、get
 build.ps1                      交叉編譯腳本
+.github/workflows/
+  ci.yml                       測試、格式檢查、建置所有平台
+  release.yml                  版本標籤觸發的發佈流程
 internal/
   auth/auth.go                 PIN 驗證、工作階段 token、失敗鎖定
   client/
@@ -674,6 +677,18 @@ go test ./...
 | `main` | 指令參數、網址解析、萬用字元、換網路偵測 |
 | `hub` | 裝置名稱判斷、名稱清理、加入/改名/多分頁、慢客戶端被斷開、傳送完整流程與權限、逾時清除、數量上限 |
 | `server` | 上傳下載、Range、中文檔名、未授權存取、CSRF、磁碟空間、分塊 API；用真正的 WebSocket 測裝置間傳送端到端、取消後刪檔、各種拒絕條件、`files_changed`、WebSocket 驗證與跨站拒絕 |
+
+### 自動化（GitHub Actions）
+
+| Workflow | 觸發 | 內容 |
+|---|---|---|
+| `ci.yml` | 推送到 `master`、Pull Request、被 `release.yml` 呼叫 | 在 Windows 與 Linux 跑測試（Linux 加上 `-race`）；`gofmt`、`go mod tidy -diff`、三種作業系統的 `go vet`；用 `build.ps1` 建置 6 個執行檔 |
+| `release.yml` | 推送 `v*` 標籤 | 檢查標籤格式、commit 是否在 `master` 上 → 執行整套 `ci.yml` → 把同一次建置的執行檔與 `SHA256SUMS.txt` 發佈到 Releases |
+
+- 版本號來自標籤（`v0.5.0` → `0.5.0`），建置時寫入執行檔。
+- `CI passed` 這個工作彙總所有結果，分支保護只需要指定它一個。
+- 權限預設唯讀，只有發佈的工作可以寫入 repo。
+- 沒有在 macOS 上執行測試，只檢查 `go vet` 與能否編譯。
 
 ### 實機測試清單
 

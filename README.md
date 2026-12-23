@@ -4,13 +4,16 @@
 
 ## 使用方式
 
-1. 從 `dist/` 選擇對應平台的執行檔：
+1. 從 [Releases 頁面](https://github.com/Orz3br4/SimpleFTP/releases/latest) 下載對應平台的執行檔：
 
    | 平台 | x64 | arm64 |
    |---|---|---|
    | Windows | `simpleftp-windows-amd64.exe` | `simpleftp-windows-arm64.exe` |
    | Linux | `simpleftp-linux-amd64` | `simpleftp-linux-arm64` |
    | macOS | `simpleftp-darwin-amd64`（Intel） | `simpleftp-darwin-arm64`（Apple Silicon） |
+
+   - Linux / macOS 下載後要先加上執行權限：`chmod +x simpleftp-*`。
+   - 執行檔沒有數位簽章，Windows 或 macOS 第一次執行時可能會跳出警告。可以用同一頁的 `SHA256SUMS.txt` 確認檔案完整。
 
 2. 執行後終端機會顯示網址、**PIN 碼**與 QR Code，例如 `http://192.168.1.10:8000`。
 3. 其他裝置連上**同一個 Wi-Fi**：
@@ -113,6 +116,17 @@ go run . -bind 127.0.0.1
 .\build.ps1 -OS windows             # 只建置 Windows
 ```
 
+### 發佈新版本
+
+推送到 `master` 或開 Pull Request 時，GitHub Actions 會自動測試並建置所有平台。要發佈新版本，在 `master` 上建立版本標籤並推送：
+
+```powershell
+git tag v0.6.0
+git push origin v0.6.0
+```
+
+測試通過後，執行檔會自動出現在 Releases 頁面。帶有後綴的標籤（例如 `v0.6.0-rc.1`）會標示為預覽版。
+
 ### 專案結構
 
 ```
@@ -129,6 +143,7 @@ internal/tlsutil/         自簽憑證的產生與重複使用
 internal/netutil/         偵測區網 IP
 web/static/               網頁介面（編譯時嵌入執行檔）
 build.ps1                 交叉編譯腳本
+.github/workflows/        自動測試（ci.yml）與發佈（release.yml）
 ```
 
 ### API
