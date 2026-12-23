@@ -83,9 +83,17 @@ func TestSaveUniqueNamesAndList(t *testing.T) {
 			t.Errorf("save #%d = %q, %d; want %q, 5", i, name, n, want)
 		}
 	}
-	// Case-insensitive collision is also detected.
-	if name, _, _ := s.Save(".", "A.TXT", strings.NewReader("x")); strings.EqualFold(name, "a.txt") {
-		t.Errorf("A.TXT should not reuse a.txt, got %q", name)
+	// Where the file system ignores case (Windows, macOS), A.TXT is the same file
+	// as a.txt and must be renamed; elsewhere it is a different file.
+	want := "A.TXT"
+	if _, err := os.Stat(filepath.Join(s.Dir(), "A.TXT")); err == nil {
+		want = "A (3).TXT"
+	}
+	if name, _, err := s.Save(".", "A.TXT", strings.NewReader("x")); err != nil || name != want {
+		t.Errorf("save A.TXT = %q, %v; want %q", name, err, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(s.Dir(), "a.txt")); err != nil || string(data) != "hello" {
+		t.Errorf("a.txt was changed: %q, %v", data, err)
 	}
 
 	if err := os.Mkdir(filepath.Join(s.Dir(), "sub"), 0o755); err != nil {
