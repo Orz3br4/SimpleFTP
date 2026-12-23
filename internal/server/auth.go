@@ -31,7 +31,7 @@ func (s *Server) protect(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // tokenFrom reads the session token from the cookie (browsers) or an
-// Authorization: Bearer header (scripts and future CLI clients).
+// Authorization: Bearer header (scripts and the command line client).
 func tokenFrom(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))

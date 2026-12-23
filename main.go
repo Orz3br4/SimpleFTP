@@ -17,12 +17,15 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/skip2/go-qrcode"
 
 	"simpleftp/internal/auth"
+	"simpleftp/internal/firewall"
 	"simpleftp/internal/hub"
+	"simpleftp/internal/mdns"
 	"simpleftp/internal/netutil"
 	"simpleftp/internal/server"
 	"simpleftp/internal/storage"
@@ -45,7 +48,19 @@ func main() {
 	keyPath := flag.String("key", "", "自備的 TLS 私鑰檔（PEM）")
 	noQR := flag.Bool("no-qr", false, "不要在終端機顯示 QR Code")
 	showVersion := flag.Bool("version", false, "顯示版本後結束")
+	noMDNS := flag.Bool("no-mdns", false, "不要讓區域網路上的 simpleftp discover 自動找到這台主機")
+	name := flag.String("name", "", "自動尋找時顯示的主機名稱（預設：電腦名稱）")
+	flag.Usage = func() {
+		fmt.Fprint(flag.CommandLine.Output(), usageText, "\n主機的參數：\n")
+		flag.PrintDefaults()
+	}
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		os.Exit(runCLI(os.Args[1:]))
+	}
 	flag.Parse()
+	if flag.NArg() > 0 {
+		fatal("看不懂「%s」。指令要放在最前面，例如 simpleftp send 檔案；用 -h 查看說明", flag.Arg(0))
+	}
 
 	if *showVersion {
 		fmt.Println("SimpleFTP", version)
@@ -171,6 +186,29 @@ func main() {
 		ErrorLog: log.New(quietTLS{}, "", log.Ltime),
 	}
 
+	// ---- discovery ----
+	var advertised string
+	if !*noMDNS && !mdns.IsLocalOnly(*bind) {
+		var only net.IP
+		if fixedAddr {
+			only = net.ParseIP(*bind)
+		}
+		instance := mdns.CleanInstance(instanceName(*name, actualPort))
+		adv, err := mdns.Advertise(mdns.Service{
+			Instance: instance,
+			Port:     actualPort,
+			TXT:      map[string]string{"version": version, "tls": bit(tlsOn), "auth": bit(authMgr != nil)},
+		}, only)
+		if err != nil {
+			log.Printf("[自動尋找] 無法使用，其他電腦要用網址連線：%v", err)
+		} else {
+			advertised = instance
+		}
+		if adv != nil {
+			defer adv.Close()
+		}
+	}
+
 	// ---- banner ----
 	fmt.Printf("\n  SimpleFTP %s 已啟動\n\n", version)
 	fmt.Printf("  共享資料夾：%s\n\n", absDir)
@@ -184,8 +222,14 @@ func main() {
 		fmt.Println("     瀏覽器會警告憑證不受信任，確認下方指紋與瀏覽器顯示的相同後再繼續：")
 		fmt.Printf("     SHA-256 %s\n", fingerprint)
 	}
+	if advertised != "" {
+		fmt.Printf("\n  其他電腦也可以用指令連線：simpleftp send <檔案>（主機名稱：%s）\n", advertised)
+	}
 	if !*noQR {
 		printQR(links[0], authMgr)
+	}
+	if !mdns.IsLocalOnly(*bind) {
+		printFirewallHint(actualPort)
 	}
 	if authMgr == nil {
 		fmt.Println("  ⚠ 已關閉 PIN 驗證：同一網路中的任何人都能存取共享資料夾。")
@@ -221,6 +265,51 @@ func main() {
 
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fatal("伺服器錯誤：%v", err)
+	}
+}
+
+// instanceName is how the host appears in searches. The port tells several
+// hosts on one computer apart.
+func instanceName(name string, port int) string {
+	if name != "" {
+		return name
+	}
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "SimpleFTP"
+	}
+	if strconv.Itoa(port) != defaultPort {
+		return fmt.Sprintf("%s (%d)", host, port)
+	}
+	return host
+}
+
+func bit(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+// printFirewallHint warns when Windows Firewall would keep other devices out.
+// It only looks: changing the firewall is the user's decision.
+func printFirewallHint(port int) {
+	const where = "     Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆"
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	switch st, network := firewall.Check(exe, port); st {
+	case firewall.NoRule:
+		fmt.Printf("\n  ⚠ Windows 防火牆還沒有允許 SimpleFTP 在目前的網路（%s）接受連線。\n", network)
+		fmt.Println("     如果 Windows 跳出詢問視窗，請按「允許」。沒有跳出的話，到這裡加入，並勾選這種網路：")
+		fmt.Println(where)
+		fmt.Println()
+	case firewall.Blocked:
+		fmt.Printf("\n  ⚠ Windows 防火牆的規則封鎖了 SimpleFTP（%s網路），其他裝置會連不上。\n", network)
+		fmt.Println("     到這裡找到 SimpleFTP，並勾選這種網路：")
+		fmt.Println(where)
+		fmt.Println()
 	}
 }
 

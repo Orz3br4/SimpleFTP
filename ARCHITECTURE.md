@@ -17,6 +17,7 @@ SimpleFTP 是一個在區域網路內傳檔案的小工具：主機（通常是�
 | 即時通訊 | WebSocket（`github.com/coder/websocket`，零相依） |
 | QR Code | `github.com/skip2/go-qrcode` |
 | 磁碟空間查詢 | `golang.org/x/sys`（Windows `GetDiskFreeSpaceEx`，Unix `statfs`） |
+| 自動尋找 | 自行實作的 mDNS 子集，封包格式與群播用 `golang.org/x/net`（`dnsmessage`、`ipv4`） |
 | 發佈 | `build.ps1` 交叉編譯 Windows / Linux / macOS × amd64 / arm64，`CGO_ENABLED=0` |
 
 ### 已完成的階段
@@ -27,6 +28,7 @@ SimpleFTP 是一個在區域網路內傳檔案的小工具：主機（通常是�
 | 2 | 安全性：PIN 配對、登入鎖定、CSRF 防護、檔名清理、大小與磁碟空間限制、選用 HTTPS |
 | 3 | 大檔與續傳：8 MB 分塊、平行上傳、CRC-32 校驗、斷線自動重試、重新啟動後續傳、下載 `Range` |
 | 4 | 即時互動：WebSocket、線上裝置清單、裝置間點對點傳送（經主機中轉）、檔案變更廣播 |
+| 5 | 電腦互連：mDNS 自動尋找主機、命令列客戶端、Windows 防火牆檢查與提示 |
 
 ---
 
@@ -86,6 +88,9 @@ flowchart LR
     main --> storage
     main --> netutil
     main --> tlsutil
+    main --> mdns
+    main --> client
+    main --> firewall
     server --> auth
     server --> hub
     server --> storage
@@ -100,9 +105,18 @@ flowchart LR
 
 ```
 main.go                        進入點：旗標、網址偵測、PIN、TLS、啟動畫面、優雅關閉
+cli.go                         命令列客戶端：discover、list、send、get
 build.ps1                      交叉編譯腳本
 internal/
   auth/auth.go                 PIN 驗證、工作階段 token、失敗鎖定
+  client/
+    client.go                  主機 API 的客戶端：登入、列表、下載、憑證確認
+    upload.go                  分塊上傳、重試、續傳
+  firewall/                    檢查 Windows 防火牆規則（只讀取，不修改）
+  mdns/
+    mdns.go                    DNS 記錄與封包
+    advertise.go               主機端：回應查詢、換網路時重新加入群播
+    browse.go                  客戶端：尋找主機
   hub/
     hub.go                     裝置與連線管理、事件廣播
     transfer.go                裝置間傳送的狀態機
@@ -148,6 +162,10 @@ sequenceDiagram
         M->>T: LoadOrCreate / Load，計算 SHA-256 指紋
     end
     M->>M: hub.New()；server.New(store, Options)
+    opt 沒有 -no-mdns，也不是只在本機監聽
+        M->>M: mdns.Advertise()
+    end
+    M->>M: firewall.Check()
     M->>U: 印出網址、PIN、指紋、QR Code（內含 #pin=）
     M->>H: srv.Serve(ln)
     U->>M: Ctrl+C
@@ -587,7 +605,60 @@ stateDiagram-v2
 
 ---
 
-## 11. 測試
+## 11. 電腦互連：自動尋找、命令列、防火牆
+
+執行檔的第一個參數不是 `-` 開頭時，會當成客戶端指令（`cli.go`）；否則啟動主機。
+
+```mermaid
+sequenceDiagram
+    participant C as simpleftp send
+    participant G as 224.0.0.251:5353（群播）
+    participant H as 主機
+    C->>G: 從每張網卡送出 PTR _simpleftp._tcp.local.（共 3 次）
+    G->>H: 查詢
+    H-->>C: 直接回覆 PTR + SRV + TXT + A
+    C->>H: GET /api/session（是否需要 PIN）
+    C->>H: POST /api/auth → token
+    C->>H: POST /api/uploads → 缺少的分塊
+    par 同時 3 塊
+        C->>H: PUT /chunks/{i} + X-Chunk-CRC32
+    end
+    C->>H: POST /complete
+    C->>H: POST /api/logout
+```
+
+### 11.1 mDNS（internal/mdns）
+
+| 記錄 | 內容 |
+|---|---|
+| PTR `_simpleftp._tcp.local.` | `<主機名稱>._simpleftp._tcp.local.` |
+| SRV | 連接埠與 `simpleftp-<主機名稱>.local.` |
+| TXT | `txtvers=1`、`version`、`tls=0/1`、`auth=0/1`（不含 PIN 或憑證指紋） |
+| A | 查詢來源所在網路上的那個 IP |
+
+- **客戶端用一般的連接埠發問**，主機就會直接回覆給它。客戶端不必占用 5353，Windows 防火牆預設也會放行這種回覆，所以不需要另外設定規則。
+- 主機和系統的 mDNS 服務共用 5353。它只回應來自本機所在子網路的查詢。
+- 每 5 秒檢查一次網路，有變動就重新開啟 socket、加入群播並公告。結束時送出 TTL 0，讓其他電腦立刻移除。
+- `simpleftp-` 前綴避免和作業系統自己的 `<電腦名稱>.local` 衝突。
+- 沒有實作同名衝突檢查（RFC 6762 第 8 節）；同一台電腦的多個主機以連接埠區分。
+
+### 11.2 命令列客戶端（cli.go、internal/client）
+
+- 只找到一台主機時直接使用；超過一台時列出並要求 `-host`，避免把 PIN 送給錯的主機。
+- 上傳與網頁用同一套分塊 API：每塊失敗時以 1、2、4…（最多 15）秒退避重試，最多 6 次。中斷後再執行一次相同指令就會續傳。
+- 上傳途中檔案被修改時會取消，避免主機收到新舊混合的內容。
+- 下載先寫到暫存檔，完成後才改名；不會覆蓋已存在的檔案。
+- **不使用** `HTTP_PROXY`：主機在區網內，公司的 proxy 連不到，也不該經手 PIN。
+- HTTPS：先用系統的信任清單驗證，不信任時顯示指紋，要使用者比對後以 `-fingerprint` 指定才會連線。
+- 來自網路的名稱與訊息顯示前會濾掉控制字元，避免操控終端機。
+
+### 11.3 防火牆檢查（internal/firewall）
+
+啟動時以 COM `INetFwPolicy2` 取得目前網路的類型（網域／私人／公用），再從登錄檔讀出和這個執行檔或連接埠有關的 TCP 輸入規則。封鎖規則優先於允許規則；沒有規則或被封鎖時印出設定位置。帶有其他條件（特定來源、介面、使用者等）的規則不列入判斷。程式**只讀取、不修改**防火牆；讀不到或不是 Windows 時不顯示任何訊息。
+
+---
+
+## 12. 測試
 
 ```powershell
 go test ./...
@@ -597,6 +668,10 @@ go test ./...
 |---|---|
 | `auth` | PIN 產生與格式、登入與工作階段、鎖定時間加倍、過期資料清理 |
 | `storage` | 路徑穿越、符號連結逃逸、檔名清理、同名改名、失敗不留殘檔、分塊亂序與平行寫入、校驗、重新啟動後續傳、取消 |
+| `client` | 對真正的伺服器程式測上傳、列表、下載，斷線重試與續傳、取消、憑證指紋、不使用 proxy |
+| `mdns` | 查詢與回覆的封包內容、哪些查詢要回應、名稱清理（不開網路） |
+| `firewall` | 規則解析與判斷 |
+| `main` | 指令參數、網址解析、萬用字元、換網路偵測 |
 | `hub` | 裝置名稱判斷、名稱清理、加入/改名/多分頁、慢客戶端被斷開、傳送完整流程與權限、逾時清除、數量上限 |
 | `server` | 上傳下載、Range、中文檔名、未授權存取、CSRF、磁碟空間、分塊 API；用真正的 WebSocket 測裝置間傳送端到端、取消後刪檔、各種拒絕條件、`files_changed`、WebSocket 驗證與跨站拒絕 |
 
@@ -608,15 +683,18 @@ go test ./...
 - 中文、emoji、空白檔名
 - 3 台裝置同時上傳
 - 手機鎖螢幕一段時間後回到頁面，確認裝置清單和請求恢復正常
+- 兩台電腦之間：`simpleftp discover` 找得到主機、`send` 傳到一半中斷後能續傳
 - iPhone 收裝置間傳送的檔案，下載後確認顯示「✓ 已下載」
 
 ---
 
-## 12. 已知限制與後續方向
+## 13. 已知限制與後續方向
 
 - **傳送必須經過主機**：檔案會落在主機的磁碟上，所以受主機的剩餘空間限制；還不是真正的點對點（WebRTC）。
 - **傳送狀態只在記憶體**：主機重新啟動後，進行中的裝置間傳送會失效（共享資料夾的分塊上傳不受影響）。
 - **傳送端的頁面要一直開著**：瀏覽器無法在重新整理後取回使用者選過的檔案。
 - **不支援上傳資料夾**：拖放資料夾時會略過並提示。
 - **公共 Wi-Fi 的 AP 隔離**：裝置彼此連不到，這是網路本身的限制。
-- **第 5 階段（尚未實作）**：mDNS 廣播 `_simpleftp._tcp.local.`、CLI 客戶端（`simpleftp send`、`list`）、首次執行時的防火牆提示。
+- **自動尋找只能在同一個子網路**：擋掉群播的網路要用 `-host` 指定網址。只支援 IPv4。
+- **自動尋找不驗證主機身分**：同一網路上的人可以假冒主機名稱。在不信任的網路請用 `-tls` 並比對指紋。
+- **命令列只能存取共享資料夾**：還不能直接傳給「附近的裝置」，也不能傳整個資料夾。

@@ -44,6 +44,23 @@
 - 傳送中請保持傳送端的頁面開著：重新整理頁面後，瀏覽器就拿不到原本選的檔案了。
 - 有人上傳檔案到共享資料夾時，所有人的檔案列表都會自動更新。
 
+### 從另一台電腦用指令傳檔
+
+電腦之間也可以不開瀏覽器，用同一個執行檔傳檔。它會自動找到同一個網路上的主機：
+
+```powershell
+.\simpleftp-windows-amd64.exe discover                      # 找出主機
+.\simpleftp-windows-amd64.exe list                          # 列出檔案
+.\simpleftp-windows-amd64.exe send report.zip *.jpg         # 傳到主機
+.\simpleftp-windows-amd64.exe get report.zip -o D:\Downloads # 從主機下載
+```
+
+- 第一次連線會詢問主機畫面上的 PIN，也可以用 `-pin` 或環境變數 `SIMPLEFTP_PIN` 指定。
+- 傳到一半中斷時，再執行一次相同的 `send` 指令就會續傳。
+- `send -to 資料夾` 可以放到共享資料夾裡已存在的子資料夾。`get` 不會覆蓋電腦上已有的檔案。
+- 找到不只一台主機，或網路擋掉自動尋找時，用 `-host` 指定主機的名稱或網址，例如 `-host 192.168.1.10:8000`。
+- 主機使用 `-tls` 自簽憑證時，會先顯示指紋；和主機畫面比對相同後，加上 `-fingerprint` 再執行。
+
 ### 參數
 
 | 參數 | 預設 | 說明 |
@@ -58,6 +75,8 @@
 | `-tls` | | 啟用 HTTPS，自動產生自簽憑證 |
 | `-cert` / `-key` | | 使用自備的憑證與私鑰（PEM），會自動啟用 HTTPS |
 | `-no-qr` | | 不在終端機顯示 QR Code |
+| `-name` | （電腦名稱） | 自動尋找時顯示的主機名稱 |
+| `-no-mdns` | | 不讓 `discover` 自動找到這台主機 |
 | `-version` | | 顯示版本 |
 
 ```powershell
@@ -66,7 +85,7 @@
 
 ## 常見問題
 
-- **手機連不上**：第一次執行時 Windows 防火牆會詢問，請允許。若當時按了取消，到「Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆」中加入。放行的網路類型（私人／公用）要和目前 Wi-Fi 的設定檔相同，否則仍會被擋下。
+- **手機連不上**：第一次執行時 Windows 防火牆會詢問，請允許。防火牆沒有放行時，SimpleFTP 啟動時會在終端機提醒，但不會自己修改設定。若當時按了取消，到「Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆」中加入。放行的網路類型（私人／公用）要和目前 Wi-Fi 的設定檔相同，否則仍會被擋下。
 - **顯示多個網址**：電腦有多張網卡（VPN、WSL、Hyper-V）時會全部列出，並標示是 Wi-Fi、有線網路還是虛擬網卡。箭頭標示的網址會用在 QR Code，優先選 Wi-Fi，因為手機只能連 Wi-Fi；網頁上的「其他裝置連線」可切換。
 - **執行中換了 Wi-Fi 或熱點**：不用重新啟動，幾秒後終端機會印出新的網址和 QR Code；網頁上則重新開啟「其他裝置連線」即可。
 - **公共或公司 Wi-Fi 連不到**：這類網路可能會隔離裝置（AP isolation），或只限制手機，這種情況無法互傳。可以改用手機熱點：讓電腦連上手機的熱點，再掃新的 QR Code。
@@ -98,6 +117,10 @@ go run . -bind 127.0.0.1
 
 ```
 main.go                   進入點：參數、網址偵測、QR Code、啟動伺服器
+cli.go                    命令列客戶端：discover、list、send、get
+internal/client/          連到主機的 API 客戶端：分塊上傳、續傳、下載
+internal/mdns/            在區域網路自動尋找主機
+internal/firewall/        檢查 Windows 防火牆是否放行（只讀取）
 internal/server/          HTTP API（列表、上傳、下載、QR Code）、WebSocket、裝置間傳送 API
 internal/storage/         共享資料夾的安全存取、檔名清理、同名改名、分塊上傳與續傳狀態、傳送暫存區
 internal/hub/             線上裝置、即時事件推送、裝置間傳送的狀態
